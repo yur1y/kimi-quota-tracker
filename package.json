@@ -1,0 +1,45 @@
+{
+  "name": "kimi-quota-tracker",
+  "displayName": "Kimi K2.6 Quota Tracker",
+  "description": "Shows weekly and session quota usage for Kimi Code in the status bar",
+  "version": "0.1.0",
+  "publisher": "yur1y",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yur1y/kimi-quota-tracker"
+  },
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./out/extension.js",
+  "icon": "./extension.png",
+"contributes": {
+  "configuration": {
+    "title": "Kimi Quota Tracker",
+    "properties": {
+      "kimiQuota.apiKey": {
+        "type": "string",
+        "default": "",
+        "description": "Your Kimi Code API key (from kimi.com/code console)",
+        "markdownDescription": "Get your key at [Kimi Code Console](https://www.kimi.com/code/console)"
+      },
+      "kimiQuota.refreshIntervalMinutes": {
+        "type": "number",
+        "default": 5,
+        "minimum": 1,
+        "description": "How often to refresh quota (minutes)"
+      }
+    }
+  }
+},
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.85.0",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.3.0"
+  }
+}
