@@ -1,3 +1,5 @@
+![Kimi Quota Tracker](./extension.png)
+
 ## Setup
 
 Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and run:
@@ -18,8 +20,8 @@ npm run compile
 # 3. Open in VS Code and press F5 to launch Extension Development Host
 #    — or package it:
 npm install -g @vscode/vsce
-vsce package          # creates kimi-quota-tracker-0.2.0.vsix
-code --install-extension kimi-quota-tracker-0.2.0.vsix
+vsce package          # creates kimi-quota-tracker-0.2.1.vsix
+code --install-extension kimi-quota-tracker-0.2.1.vsix
 ```
 
 ## What it shows

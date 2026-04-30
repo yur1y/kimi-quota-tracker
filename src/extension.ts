@@ -224,12 +224,13 @@ async function updateStatusBar() {
   let weeklyText = "…";
   let paceIcon = "$(graph)";
   let weeklyTooltip = "Weekly quota: loading…";
+  let elapsedPct = 0;
 
   if (state.weeklyUsedPct !== null && state.weeklyResetHours !== null) {
     const usedPct = state.weeklyUsedPct;
     const remainHours = Math.max(0, state.weeklyResetHours);
     const elapsedHours = 168 - remainHours;
-    const elapsedPct = Math.round((elapsedHours / 168) * 100);
+    elapsedPct = Math.round((elapsedHours / 168) * 100);
     const emoji = paceEmoji(usedPct, elapsedPct);
 
     weeklyText = `${usedPct}%`;
@@ -252,7 +253,12 @@ async function updateStatusBar() {
   }
 
   const updatedTooltip = state.lastUpdated
-    ? `\n\nUpdated ${new Date(state.lastUpdated).toLocaleTimeString()}`
+    ? (() => {
+        const d = new Date(state.lastUpdated);
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mm = String(d.getMinutes()).padStart(2, '0');
+        return `\n\nUpdated at ${hh}:${mm}; Week:${elapsedPct}%`;
+      })()
     : "";
 
   // Status bar text: "🔴Kimi 15|30%"  (weekly|ratewindow)
