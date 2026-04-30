@@ -2,7 +2,9 @@
   "compilerOptions": {
     "module": "commonjs",
     "target": "ES2020",
-    "lib": ["ES2020"],
+    "lib": [
+      "ES2020"
+    ],
     "outDir": "./out",
     "rootDir": "./src",
     "strict": true,
@@ -12,6 +14,13 @@
     "sourceMap": true,
     "declaration": false
   },
-  "include": ["src/**/*", "extension.js"],
-  "exclude": ["node_modules", "out", "**/*.test.ts"]
+  "include": [
+    "src/**/*",
+    "extension.js"
+  ],
+  "exclude": [
+    "node_modules",
+    "out",
+    "**/*.test.ts"
+  ]
 }

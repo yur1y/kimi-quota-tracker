@@ -48,6 +48,7 @@ const CONSOLE_URL = "https://www.kimi.com/code/console";
 
 let statusBarItem: vscode.StatusBarItem;
 let refreshTimer: NodeJS.Timeout | undefined;
+let secretStorage: vscode.SecretStorage;
 let state: QuotaState = {
   weeklyLimit: null,
   weeklyUsed: null,
@@ -71,9 +72,22 @@ let state: QuotaState = {
 function getConfig() {
   const cfg = vscode.workspace.getConfiguration("kimiQuota");
   return {
-    apiKey: cfg.get<string>("apiKey", ""),
     refreshIntervalMinutes: cfg.get<number>("refreshIntervalMinutes", 5),
   };
+}
+
+async function getApiKey(): Promise<string> {
+  try {
+    const secretKey = await secretStorage.get("kimi.apiKey");
+    if (secretKey) {
+      return secretKey;
+    }
+  } catch {
+    // ignore
+  }
+
+  const cfg = vscode.workspace.getConfiguration("kimiQuota");
+  return cfg.get<string>("apiKey", "");
 }
 
 function int(s: string | undefined): number {
@@ -181,22 +195,24 @@ function fetchUsages(apiKey: string): Promise<void> {
 
 // ── Status bar ────────────────────────────────────────────────────────────────
 
-function updateStatusBar() {
-  if (!statusBarItem) return;
+async function updateStatusBar() {
+  if (!statusBarItem) {
+    return;
+  }
 
-  const { apiKey } = getConfig();
+  const apiKey = await getApiKey();
 
   if (!apiKey) {
-    statusBarItem.text = "$(key) Kimi: set API key";
-    statusBarItem.tooltip = "Click to open settings and add kimiQuota.apiKey";
-    statusBarItem.command = "workbench.action.openSettings";
+    statusBarItem.text = "$(key) Kimi";
+    statusBarItem.tooltip = "Click to set your Kimi API key";
+    statusBarItem.command = "kimiQuota.setApiKey";
     statusBarItem.color = new vscode.ThemeColor("statusBarItem.warningForeground");
     statusBarItem.show();
     return;
   }
 
   if (state.error) {
-    statusBarItem.text = `$(warning) Kimi: ${state.error.slice(0, 40)}`;
+    statusBarItem.text = `$(warning) Kimi`;
     statusBarItem.tooltip = `Error: ${state.error}\nClick to retry`;
     statusBarItem.command = "kimiQuota.refresh";
     statusBarItem.color = new vscode.ThemeColor("statusBarItem.errorForeground");
@@ -204,10 +220,10 @@ function updateStatusBar() {
     return;
   }
 
-  // Weekly pace
+  // Weekly
   let weeklyText = "…";
   let paceIcon = "$(graph)";
-  let weeklyLine = "Weekly quota: loading…";
+  let weeklyTooltip = "Weekly quota: loading…";
 
   if (state.weeklyUsedPct !== null && state.weeklyResetHours !== null) {
     const usedPct = state.weeklyUsedPct;
@@ -218,14 +234,12 @@ function updateStatusBar() {
 
     weeklyText = `${usedPct}%`;
     paceIcon = emoji;
-    weeklyLine =
-      `Weekly: ${state.weeklyUsed}/${state.weeklyLimit} (${usedPct}%)  ${emoji}\n` +
-      `Time elapsed: ${elapsedPct}% of week\n` +
-      `Resets in ${fmtHours(remainHours)}`;
+    weeklyTooltip = `Weekly: ${state.weeklyUsed}/${state.weeklyLimit} (${usedPct}%) — resets in ${fmtHours(remainHours)}`;
   }
 
   // Rolling window
-  let windowLine = "";
+  let windowText = "…";
+  let windowTooltip = "";
   if (state.windowRemaining !== null && state.windowLimit !== null) {
     const winUsedPct = state.windowLimit > 0
       ? Math.round(((state.windowLimit - state.windowRemaining) / state.windowLimit) * 100)
@@ -233,30 +247,18 @@ function updateStatusBar() {
     const winReset = state.windowResetAt
       ? fmtHours((state.windowResetAt - Date.now()) / 3_600_000)
       : "?";
-    windowLine =
-      `\n\nRate window: ${state.windowUsed}/${state.windowLimit} (${winUsedPct}%)\n` +
-      `Resets in ${winReset}`;
+    windowText = `${winUsedPct}%`;
+    windowTooltip = `\n\nRate window: ${state.windowUsed}/${state.windowLimit} (${winUsedPct}%) — resets in ${winReset}`;
   }
 
-  // Session
-  const sessionTok = state.sessionInputTokens + state.sessionOutputTokens;
-  const sessionDisplayText = sessionTok > 0
-    ? `${(sessionTok / 1000).toFixed(1)}k tok`
-    : `${state.sessionRequests} req`;
+  const updatedTooltip = state.lastUpdated
+    ? `\n\nUpdated ${new Date(state.lastUpdated).toLocaleTimeString()}`
+    : "";
 
-  const sessionLine =
-    `\n\nThis session: ${state.sessionRequests} requests\n` +
-    `In: ${state.sessionInputTokens} · Out: ${state.sessionOutputTokens} tokens`;
-
-  const parallelLine = state.parallelLimit
-    ? `\nParallel limit: ${state.parallelLimit}` : "";
-
-  const updatedLine = state.lastUpdated
-    ? `\n\nUpdated ${new Date(state.lastUpdated).toLocaleTimeString()}` : "";
-
-  statusBarItem.text = `${paceIcon} Kimi ${weeklyText} | ${sessionDisplayText}`;
+  // Status bar text: "🔴Kimi 15|30%"  (weekly|ratewindow)
+  statusBarItem.text = `${paceIcon}Kimi ${weeklyText}|${windowText}`;
   statusBarItem.tooltip = new vscode.MarkdownString(
-    [weeklyLine, windowLine, sessionLine, parallelLine, updatedLine].join("")
+    [weeklyTooltip, windowTooltip, updatedTooltip].join("")
   );
   statusBarItem.command = "kimiQuota.openConsole";
   statusBarItem.color = undefined;
@@ -266,31 +268,75 @@ function updateStatusBar() {
 // ── Refresh ───────────────────────────────────────────────────────────────────
 
 async function refresh() {
-  const { apiKey } = getConfig();
-  if (!apiKey) { updateStatusBar(); return; }
+  const apiKey = await getApiKey();
+  if (!apiKey) {
+    updateStatusBar();
+    return;
+  }
+
   statusBarItem.text = "$(sync~spin) Kimi…";
   await fetchUsages(apiKey);
-  updateStatusBar();
+  await updateStatusBar();
 }
 
 function scheduleRefresh() {
-  if (refreshTimer) clearInterval(refreshTimer);
+  if (refreshTimer) {
+    clearInterval(refreshTimer);
+  }
   const { refreshIntervalMinutes } = getConfig();
-  refreshTimer = setInterval(refresh, refreshIntervalMinutes * 60 * 1000);
+  refreshTimer = setInterval(() => {
+    refresh().catch(() => { });
+  }, refreshIntervalMinutes * 60 * 1000);
 }
 
 // ── Activation ────────────────────────────────────────────────────────────────
 
 export function activate(context: vscode.ExtensionContext) {
+  // Initialize SecretStorage
+  secretStorage = context.secrets;
+
+  // Load session state
   state.sessionInputTokens = context.workspaceState.get<number>("kimi.sessionInputTokens", 0);
   state.sessionOutputTokens = context.workspaceState.get<number>("kimi.sessionOutputTokens", 0);
   state.sessionRequests = context.workspaceState.get<number>("kimi.sessionRequests", 0);
 
+  // Create status bar item
   statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
   context.subscriptions.push(statusBarItem);
 
+  // Register commands
   context.subscriptions.push(
-    vscode.commands.registerCommand("kimiQuota.refresh", refresh),
+    vscode.commands.registerCommand("kimiQuota.refresh", async () => {
+      await refresh();
+    }),
+
+    vscode.commands.registerCommand("kimiQuota.setApiKey", async () => {
+      const key = await vscode.window.showInputBox({
+        prompt: "Enter your Kimi Code API key",
+        password: true,
+        ignoreFocusOut: true,
+      });
+
+      if (key !== undefined) {
+        try {
+          await secretStorage.store("kimi.apiKey", key);
+          vscode.window.showInformationMessage("Kimi API key stored securely.");
+          await refresh();
+        } catch {
+          vscode.window.showErrorMessage("Failed to store API key.");
+        }
+      }
+    }),
+
+    vscode.commands.registerCommand("kimiQuota.clearApiKey", async () => {
+      try {
+        await secretStorage.delete("kimi.apiKey");
+        vscode.window.showInformationMessage("Kimi API key removed.");
+      } catch {
+        // ignore
+      }
+      updateStatusBar();
+    }),
 
     vscode.commands.registerCommand("kimiQuota.resetSession", () => {
       state.sessionInputTokens = 0;
@@ -323,15 +369,23 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("kimiQuota")) {
         scheduleRefresh();
-        refresh();
+        refresh().catch(() => { });
       }
     })
   );
 
-  scheduleRefresh();
-  refresh();
+  // Show initial status immediately without blocking
+  updateStatusBar();
+
+  // Defer all network operations to avoid blocking VS Code startup
+  setTimeout(() => {
+    scheduleRefresh();
+    refresh().catch(() => { });
+  }, 3000);
 }
 
 export function deactivate() {
-  if (refreshTimer) clearInterval(refreshTimer);
+  if (refreshTimer) {
+    clearInterval(refreshTimer);
+  }
 }

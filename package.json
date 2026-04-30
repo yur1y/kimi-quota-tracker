@@ -2,36 +2,63 @@
   "name": "kimi-quota-tracker",
   "displayName": "Kimi K2.6 Quota Tracker",
   "description": "Shows weekly and session quota usage for Kimi Code in the status bar",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "yur1y",
   "repository": {
     "type": "git",
     "url": "https://github.com/yur1y/kimi-quota-tracker"
   },
-  "engines": { "vscode": "^1.85.0" },
-  "categories": ["Other"],
-  "activationEvents": ["onStartupFinished"],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./out/extension.js",
   "icon": "./extension.png",
-"contributes": {
-  "configuration": {
-    "title": "Kimi Quota Tracker",
-    "properties": {
-      "kimiQuota.apiKey": {
-        "type": "string",
-        "default": "",
-        "description": "Your Kimi Code API key (from kimi.com/code console)",
-        "markdownDescription": "Get your key at [Kimi Code Console](https://www.kimi.com/code/console)"
+  "contributes": {
+    "commands": [
+      {
+        "command": "kimiQuota.refresh",
+        "title": "Kimi Quota: Refresh",
+        "description": "Manually refresh quota information"
       },
-      "kimiQuota.refreshIntervalMinutes": {
-        "type": "number",
-        "default": 5,
-        "minimum": 1,
-        "description": "How often to refresh quota (minutes)"
+      {
+        "command": "kimiQuota.resetSession",
+        "title": "Kimi Quota: Reset Session Counter",
+        "description": "Reset session token and request counters"
+      },
+      {
+        "command": "kimiQuota.openConsole",
+        "title": "Kimi Quota: Open Console",
+        "description": "Open Kimi Code console in browser"
+      },
+      {
+        "command": "kimiQuota.setApiKey",
+        "title": "Kimi Quota: Set API Key",
+        "description": "Securely store your Kimi API key"
+      },
+      {
+        "command": "kimiQuota.clearApiKey",
+        "title": "Kimi Quota: Clear API Key",
+        "description": "Remove the stored API key from secure storage"
+      }
+    ],
+    "configuration": {
+      "title": "Kimi Quota Tracker",
+      "properties": {
+        "kimiQuota.refreshIntervalMinutes": {
+          "type": "number",
+          "default": 5,
+          "minimum": 1,
+          "description": "How often to refresh quota (minutes)"
+        }
       }
     }
-  }
-},
+  },
   "scripts": {
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
