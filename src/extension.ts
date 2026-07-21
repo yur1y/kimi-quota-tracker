@@ -22,8 +22,8 @@ interface KimiUsagesResponse {
 }
 
 interface QuotaState {
-  weeklyLimit: number | null;
-  weeklyUsed: number | null;
+  weeklyLimit: number;
+  weeklyUsed: number;
   weeklyUsedPct: number | null;
   weeklyResetHours: number | null;
   weeklyResetAt: number | null;
@@ -44,14 +44,17 @@ interface QuotaState {
 const USAGES_URL = "https://api.kimi.com/coding/v1/usages";
 const CONSOLE_URL = "https://www.kimi.com/code/console";
 
+/** Floor on the refresh interval so a bad/zero user setting can't spam the API. */
+const MIN_REFRESH_INTERVAL_MINUTES = 1;
+
 // ── State ─────────────────────────────────────────────────────────────────────
 
 let statusBarItem: vscode.StatusBarItem;
 let refreshTimer: NodeJS.Timeout | undefined;
 let secretStorage: vscode.SecretStorage;
 let state: QuotaState = {
-  weeklyLimit: null,
-  weeklyUsed: null,
+  weeklyLimit: 0,
+  weeklyUsed: 0,
   weeklyUsedPct: null,
   weeklyResetHours: null,
   weeklyResetAt: null,
@@ -71,8 +74,9 @@ let state: QuotaState = {
 
 function getConfig() {
   const cfg = vscode.workspace.getConfiguration("kimiQuota");
+  const requested = cfg.get<number>("refreshIntervalMinutes", 5);
   return {
-    refreshIntervalMinutes: cfg.get<number>("refreshIntervalMinutes", 5),
+    refreshIntervalMinutes: Math.max(MIN_REFRESH_INTERVAL_MINUTES, requested),
   };
 }
 
@@ -86,6 +90,8 @@ async function getApiKey(): Promise<string> {
     // ignore
   }
 
+  // Fall back to plaintext settings.json. Less secure than SecretStorage,
+  // so we only use it if the user never ran "Set API Key".
   const cfg = vscode.workspace.getConfiguration("kimiQuota");
   return cfg.get<string>("apiKey", "");
 }
@@ -101,11 +107,51 @@ function fmtHours(h: number): string {
   return `${Math.floor(h / 24)}d ${Math.round(h % 24)}h`;
 }
 
+// ── Pace status ───────────────────────────────────────────────────────────────
+//
+// Compares "% of quota used" against "% of the reset window elapsed" to tell
+// the user whether they're burning quota faster or slower than time passes.
+// Status and presentation (emoji) are kept separate so the status can also
+// drive tooltip copy without duplicating the thresholds.
+
+type PaceStatus = "idle" | "on-track" | "ahead" | "critical" | "complete";
+
+const PACE_EMOJI: Record<PaceStatus, string> = {
+  idle: "⚪",
+  "on-track": "🟢",
+  ahead: "🟡",
+  critical: "🔴",
+  complete: "⛔",
+};
+
+const PACE_DESCRIPTION: Record<PaceStatus, string> = {
+  idle: "No quota used yet",
+  "on-track": "Usage is tracking with time elapsed",
+  ahead: "Using quota faster than time is passing",
+  critical: "Well ahead of pace — likely to hit the limit early",
+  complete: "Quota limit reached",
+};
+
+/**
+ * Determine burn-rate status. `usedPct`/`elapsedPct` are 0-100 (elapsedPct
+ * can exceed 100 briefly around reset boundaries; usedPct can exceed 100 if
+ * the API reports overage — both are clamped defensively).
+ */
+function paceStatus(usedPct: number, elapsedPct: number): PaceStatus {
+  const used = Number.isFinite(usedPct) ? usedPct : 0;
+  const elapsed = Number.isFinite(elapsedPct) ? elapsedPct : 0;
+
+  if (used >= 100) return "complete";
+  if (used <= 0) return "idle";
+
+  const delta = used - elapsed;
+  if (delta > 15) return "critical";
+  if (delta > 5) return "ahead";
+  return "on-track";
+}
+
 function paceEmoji(usedPct: number, elapsedPct: number): string {
-  const delta = usedPct - elapsedPct;
-  if (delta > 10) return "🔴";
-  if (delta > 0) return "🟡";
-  return "🟢";
+  return PACE_EMOJI[paceStatus(usedPct, elapsedPct)];
 }
 
 // ── API ───────────────────────────────────────────────────────────────────────
@@ -180,11 +226,13 @@ function fetchUsages(apiKey: string): Promise<void> {
 
     req.on("error", (err) => {
       state.error = err.message;
+      state.lastUpdated = Date.now();
       resolve();
     });
 
     req.setTimeout(8000, () => {
       state.error = "Request timed out";
+      state.lastUpdated = Date.now();
       req.destroy();
       resolve();
     });
@@ -231,11 +279,12 @@ async function updateStatusBar() {
     const remainHours = Math.max(0, state.weeklyResetHours);
     const elapsedHours = 168 - remainHours;
     elapsedPct = Math.round((elapsedHours / 168) * 100);
-    const emoji = paceEmoji(usedPct, elapsedPct);
+
+    const status = paceStatus(usedPct, elapsedPct);
+    paceIcon = PACE_EMOJI[status];
 
     weeklyText = `${usedPct}%`;
-    paceIcon = emoji;
-    weeklyTooltip = `Weekly: ${state.weeklyUsed}/${state.weeklyLimit} (${usedPct}%) — resets in ${fmtHours(remainHours)}`;
+    weeklyTooltip = `Weekly: ${state.weeklyUsed}/${state.weeklyLimit} (${usedPct}%) — resets in ${fmtHours(remainHours)}\n${PACE_DESCRIPTION[status]}`;
   }
 
   // Rolling window
@@ -254,11 +303,11 @@ async function updateStatusBar() {
 
   const updatedTooltip = state.lastUpdated
     ? (() => {
-        const d = new Date(state.lastUpdated);
-        const hh = String(d.getHours()).padStart(2, '0');
-        const mm = String(d.getMinutes()).padStart(2, '0');
-        return `\n\nUpdated at ${hh}:${mm}; Week:${elapsedPct}%`;
-      })()
+      const d = new Date(state.lastUpdated);
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      return `\n\nUpdated at ${hh}:${mm}; Week:${elapsedPct}%`;
+    })()
     : "";
 
   // Status bar text: "🔴Kimi 15|30%"  (weekly|ratewindow)

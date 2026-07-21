@@ -1,8 +1,8 @@
 {
   "name": "kimi-quota-tracker",
-  "displayName": "Kimi K2.6 Quota Tracker",
-  "description": "Shows weekly and session quota usage for Kimi Code in the status bar",
-  "version": "0.2.1",
+  "displayName": "Kimi Plan Usage",
+  "description": "Shows weekly and session plan usage for Kimi Code in the status bar",
+  "version": "0.2.2",
   "publisher": "yur1y",
   "license": "MIT",
   "repository": {
